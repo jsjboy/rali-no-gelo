@@ -15,7 +15,13 @@ export class RallyPostProcessor {
     this.camera = camera;
 
     this.isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
-    this.texType = this.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const canRenderHalfFloat =
+      this.isWebGL2 &&
+      Boolean(
+        renderer.extensions?.get('EXT_color_buffer_float') ||
+          renderer.extensions?.get('EXT_color_buffer_half_float')
+      );
+    this.texType = canRenderHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
     this.settings = {
       ao: true,

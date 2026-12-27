@@ -331,21 +331,121 @@ btnMenu.addEventListener('click', () => {
   showStartScreen();
 });
 
-// Controles touch
-document.querySelectorAll('.touch-btn').forEach((btn) => {
+// Detecção confiável de dispositivo touch (inclui iPhone/iPad/Android)
+const isTouchDevice =
+  window.matchMedia?.('(pointer: coarse)').matches ||
+  window.matchMedia?.('(hover: none)').matches ||
+  'ontouchstart' in window ||
+  navigator.maxTouchPoints > 0;
+if (isTouchDevice) {
+  document.documentElement.classList.add('is-touch-device');
+}
+
+// Controles multi-touch por pointerId (permite acelerar + drift + deslizar direção juntos)
+const touchSteerPad = document.getElementById('touch-steer-pad');
+const touchLeftBtn = document.getElementById('touch-left');
+const touchRightBtn = document.getElementById('touch-right');
+
+function unlockMobileAudio() {
+  game.audio.ensureContext();
+}
+
+if (touchSteerPad && touchLeftBtn && touchRightBtn) {
+  const steerPointers = new Map(); // pointerId -> 'left' | 'right'
+
+  const updateSteerState = () => {
+    let hasLeft = false;
+    let hasRight = false;
+    steerPointers.forEach((dir) => {
+      if (dir === 'left') hasLeft = true;
+      if (dir === 'right') hasRight = true;
+    });
+    game.setInputKey('left', hasLeft);
+    game.setInputKey('right', hasRight);
+    touchLeftBtn.classList.toggle('pressed', hasLeft);
+    touchRightBtn.classList.toggle('pressed', hasRight);
+  };
+
+  const getSteerDir = (clientX) => {
+    const rect = touchSteerPad.getBoundingClientRect();
+    const rel = (clientX - rect.left) / Math.max(1, rect.width);
+    return rel < 0.5 ? 'left' : 'right';
+  };
+
+  touchSteerPad.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    unlockMobileAudio();
+    try {
+      touchSteerPad.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignora caso pointerId já tenha sido solto
+    }
+    steerPointers.set(e.pointerId, getSteerDir(e.clientX));
+    updateSteerState();
+  });
+
+  touchSteerPad.addEventListener('pointermove', (e) => {
+    if (!steerPointers.has(e.pointerId)) return;
+    e.preventDefault();
+    steerPointers.set(e.pointerId, getSteerDir(e.clientX));
+    updateSteerState();
+  });
+
+  const endSteer = (e) => {
+    if (!steerPointers.has(e.pointerId)) return;
+    steerPointers.delete(e.pointerId);
+    updateSteerState();
+  };
+
+  touchSteerPad.addEventListener('pointerup', endSteer);
+  touchSteerPad.addEventListener('pointercancel', endSteer);
+  touchSteerPad.addEventListener('lostpointercapture', endSteer);
+  touchSteerPad.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+document.querySelectorAll('.touch-pedals .touch-btn[data-key]').forEach((btn) => {
   const key = btn.getAttribute('data-key');
-  const setDown = (e) => {
-    e.preventDefault();
-    game.setInputKey(key, true);
+  const activePointers = new Set();
+
+  const sync = () => {
+    const active = activePointers.size > 0;
+    game.setInputKey(key, active);
+    btn.classList.toggle('pressed', active);
   };
-  const setUp = (e) => {
+
+  btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    game.setInputKey(key, false);
+    unlockMobileAudio();
+    try {
+      btn.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignora se pointer capture falhar
+    }
+    activePointers.add(e.pointerId);
+    sync();
+  });
+
+  const release = (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.delete(e.pointerId);
+    sync();
   };
-  btn.addEventListener('pointerdown', setDown);
-  btn.addEventListener('pointerup', setUp);
-  btn.addEventListener('pointercancel', setUp);
-  btn.addEventListener('pointerleave', setUp);
+
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+});
+
+// Evita teclas/pedais presos quando o iPhone troca de app ou bloqueia tela
+window.addEventListener('blur', () => {
+  document.querySelectorAll('.touch-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    game.clearInput();
+    document.querySelectorAll('.touch-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+  }
 });
 
 window.addEventListener('keydown', (e) => {
@@ -552,11 +652,13 @@ function openCustomizePanel() {
   graphicsPanel.classList.add('hidden');
   startCard.classList.add('hidden');
   customizePanel.classList.remove('hidden');
+  game.setMenuShowcaseOffset(true);
   syncCustomizeUI();
 }
 
 function closeCustomizePanel() {
   customizePanel.classList.add('hidden');
+  game.setMenuShowcaseOffset(false);
   if (game.state === 'MENU') {
     startCard.classList.remove('hidden');
   }

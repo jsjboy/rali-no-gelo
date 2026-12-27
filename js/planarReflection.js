@@ -6,7 +6,13 @@ export class PlanarReflector {
     this.size = size;
     this.enabled = true;
 
-    const useHalfFloat = Boolean(renderer.capabilities?.isWebGL2);
+    const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
+    const useHalfFloat =
+      isWebGL2 &&
+      Boolean(
+        renderer.extensions?.get('EXT_color_buffer_float') ||
+          renderer.extensions?.get('EXT_color_buffer_half_float')
+      );
     this.rt = new THREE.WebGLRenderTarget(size, size, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,

@@ -52,7 +52,19 @@ export class RallyGame {
     this.state = 'MENU'; // MENU | COUNTDOWN | RACING | FINISHED
     this.cameraMode = 0; // 0 chase, 1 close, 2 hood
     this.playerNick = 'Piloto';
-    this.graphicsSettings = { ...DEFAULT_GRAPHICS };
+    this.isMobile =
+      (typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          'ontouchstart' in window ||
+          navigator.maxTouchPoints > 0)) ||
+      /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+
+    this.menuShowcaseCustomizing = false;
+    this.graphicsSettings = {
+      ...DEFAULT_GRAPHICS,
+      // No mobile, desabilita apenas SSAO por padrão para manter fluidez (pode ligar no painel Gráficos)
+      ao: !this.isMobile,
+    };
 
     // Sol alpino baixo visível à frente da largada (ideal para God Rays e dispersão Mie)
     this.sunDir = new THREE.Vector3(0.45, 0.24, 0.86).normalize();
@@ -103,10 +115,11 @@ export class RallyGame {
   initScene() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: !this.isMobile,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = this.isMobile ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // Sombras suaves com shadow.radius
@@ -139,8 +152,9 @@ export class RallyGame {
     this.sun = new THREE.DirectionalLight(0xfff0d4, 2.35);
     this.sun.position.copy(this.sunDir).multiplyScalar(155);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.width = 2048;
-    this.sun.shadow.mapSize.height = 2048;
+    const shadowRes = this.isMobile ? 1024 : 2048;
+    this.sun.shadow.mapSize.width = shadowRes;
+    this.sun.shadow.mapSize.height = shadowRes;
     this.sun.shadow.radius = 3.2;
     this.sun.shadow.camera.near = 15;
     this.sun.shadow.camera.far = 360;
@@ -155,7 +169,7 @@ export class RallyGame {
     this.scene.add(this.sun.target);
 
     // Reflexo planar em tempo real (y = 0.055)
-    this.reflector = new PlanarReflector(this.renderer, 0.055, 512);
+    this.reflector = new PlanarReflector(this.renderer, 0.055, this.isMobile ? 256 : 512);
 
     // Pista e Carro
     this.track = new RallyTrack(this.scene, this.reflector, this.sunDir);
@@ -166,7 +180,7 @@ export class RallyGame {
   }
 
   initSnowfall() {
-    this.snowCount = 900;
+    this.snowCount = this.isMobile ? 450 : 900;
     this.snowSpread = 95;
     this.snowHeight = 52;
     const positions = new Float32Array(this.snowCount * 3);
@@ -217,7 +231,11 @@ export class RallyGame {
       this.renderer.setSize(w, h);
       this.postProcessor.resize(w, h);
     };
+    this.onOrientationChange = () => {
+      setTimeout(this.onResize, 120);
+    };
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onOrientationChange);
 
     this.onKeyDown = (e) => {
       const tag = document.activeElement?.tagName;
@@ -278,6 +296,10 @@ export class RallyGame {
 
   getCarCustomization() {
     return this.car ? this.car.getCustomization() : null;
+  }
+
+  setMenuShowcaseOffset(isCustomizing) {
+    this.menuShowcaseCustomizing = Boolean(isCustomizing);
   }
 
   applyGraphicsPreset(preset) {
@@ -531,23 +553,30 @@ export class RallyGame {
     const fz = Math.cos(this.car.yaw);
 
     if (this.state === 'MENU') {
-      // Ângulo herói 3/4 com carro inteiro bem visível à direita enquanto o card fica à esquerda
+      const isDesktop = window.innerWidth >= 960;
+      const isPortraitMobile = !isDesktop && window.innerHeight > window.innerWidth;
+      // Ângulo herói 3/4 com carro inteiro visível (à direita no desktop, acima no mobile retrato)
       this.menuOrbitAngle += safeDt * 0.16;
       const baseYaw = this.car.yaw + 0.56 + Math.sin(this.menuOrbitAngle) * 0.34;
-      const dist = 8.4;
+      const dist = isDesktop ? 8.4 : isPortraitMobile ? (this.menuShowcaseCustomizing ? 10.6 : 10.8) : 8.8;
+      const camHeight = isPortraitMobile && this.menuShowcaseCustomizing ? 3.2 : 2.55;
       const targetPos = new THREE.Vector3(
         cp.x + Math.sin(baseYaw) * dist,
-        cp.y + 2.55 + Math.sin(this.menuOrbitAngle * 1.6) * 0.22,
+        cp.y + camHeight + Math.sin(this.menuOrbitAngle * 1.6) * 0.22,
         cp.z + Math.cos(baseYaw) * dist
       );
       this.camera.position.lerp(targetPos, Math.min(1, safeDt * 4.0));
-      // cameraForward = (-sin(baseYaw), 0, -cos(baseYaw))
-      // cameraLeft    = (-cos(baseYaw), 0,  sin(baseYaw))
-      // Olhar para a ESQUERDA do carro desloca o carro inteiro para a DIREITA da tela (livre do card!)
       const leftX = -Math.cos(baseYaw);
       const leftZ = Math.sin(baseYaw);
-      const lookOffset = window.innerWidth >= 960 ? 2.55 : 0.0;
-      this.camera.lookAt(cp.x + leftX * lookOffset, cp.y + 1.15, cp.z + leftZ * lookOffset);
+      const lookOffset = isDesktop ? 2.55 : 0.0;
+      const lookY = isPortraitMobile ? (this.menuShowcaseCustomizing ? -0.95 : -0.25) : 1.15;
+      this.camera.lookAt(cp.x + leftX * lookOffset, cp.y + lookY, cp.z + leftZ * lookOffset);
+
+      const targetMenuFov = isPortraitMobile ? 68 : 62;
+      if (Math.abs(this.camera.fov - targetMenuFov) > 0.2) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetMenuFov, safeDt * 5);
+        this.camera.updateProjectionMatrix();
+      }
       return;
     }
 
@@ -572,8 +601,10 @@ export class RallyGame {
       return;
     }
 
-    const dist = this.cameraMode === 1 ? 6.8 : 9.4;
-    const height = this.cameraMode === 1 ? 3.1 : 4.25;
+    const isPortrait = this.camera.aspect < 1.0;
+    const baseDist = this.cameraMode === 1 ? 6.8 : 9.4;
+    const dist = baseDist + (isPortrait ? 1.8 : 0);
+    const height = (this.cameraMode === 1 ? 3.1 : 4.25) + (isPortrait ? 0.65 : 0);
     const speedZoom = THREE.MathUtils.clamp(this.car.speed / 45, 0, 1) * 1.4;
 
     const desiredPos = new THREE.Vector3(
@@ -594,7 +625,8 @@ export class RallyGame {
     this.camera.position.copy(this.cameraPos);
     this.camera.lookAt(this.cameraLook);
 
-    const targetFov = 61 + THREE.MathUtils.clamp(this.car.speed / 48, 0, 1) * 12;
+    const baseFov = isPortrait ? THREE.MathUtils.lerp(80, 62, Math.max(0.35, this.camera.aspect)) : 61;
+    const targetFov = baseFov + THREE.MathUtils.clamp(this.car.speed / 48, 0, 1) * 11;
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, safeDt * 6);
     this.camera.updateProjectionMatrix();
   }
@@ -767,6 +799,7 @@ export class RallyGame {
   destroy() {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onOrientationChange);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);

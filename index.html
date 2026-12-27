@@ -2,7 +2,14 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#071626" />
   <title>Rali no Gelo 3D</title>
   <link
     rel="stylesheet"
@@ -79,6 +86,11 @@
         <div class="control-item"><kbd>M</kbd> Som</div>
         <div class="control-item"><kbd>G</kbd> Gráficos</div>
       </div>
+
+      <div class="controls-touch-hint" aria-label="Controles no celular">
+        <span><i class="fa-solid fa-left-right"></i> Esquerda: deslize para esterçar</span>
+        <span><i class="fa-solid fa-gas-pump"></i> Direita: acelerar, frear e drift</span>
+      </div>
     </div>
   </section>
 
@@ -151,16 +163,33 @@
       </div>
     </div>
 
-    <!-- Controles touch (visíveis apenas em dispositivos móveis) -->
-    <div class="touch-controls">
-      <div class="touch-left">
-        <button type="button" data-key="left" class="touch-btn" aria-label="Esquerda"><i class="fa-solid fa-chevron-left"></i></button>
-        <button type="button" data-key="right" class="touch-btn" aria-label="Direita"><i class="fa-solid fa-chevron-right"></i></button>
+    <!-- Controles touch multi-touch (visíveis em celulares/tablets) -->
+    <div class="touch-controls" aria-label="Controles de toque">
+      <div id="touch-steer-pad" class="touch-steer-pad">
+        <div id="touch-left" class="touch-btn touch-steer-btn" aria-label="Esquerda">
+          <i class="fa-solid fa-chevron-left"></i>
+        </div>
+        <div class="touch-steer-divider" aria-hidden="true"></div>
+        <div id="touch-right" class="touch-btn touch-steer-btn" aria-label="Direita">
+          <i class="fa-solid fa-chevron-right"></i>
+        </div>
       </div>
-      <div class="touch-right">
-        <button type="button" data-key="handbrake" class="touch-btn touch-hb" aria-label="Freio de mão"><i class="fa-solid fa-hand"></i></button>
-        <button type="button" data-key="backward" class="touch-btn" aria-label="Frear ou ré"><i class="fa-solid fa-chevron-down"></i></button>
-        <button type="button" data-key="forward" class="touch-btn touch-gas" aria-label="Acelerar"><i class="fa-solid fa-chevron-up"></i></button>
+
+      <div class="touch-pedals">
+        <button type="button" data-key="handbrake" class="touch-btn touch-hb" aria-label="Freio de mão / Drift">
+          <i class="fa-solid fa-hand"></i>
+          <span>DRIFT</span>
+        </button>
+        <div class="touch-pedal-row">
+          <button type="button" data-key="backward" class="touch-btn touch-brake" aria-label="Frear ou ré">
+            <i class="fa-solid fa-chevron-down"></i>
+            <span>FREIO</span>
+          </button>
+          <button type="button" data-key="forward" class="touch-btn touch-gas" aria-label="Acelerar">
+            <i class="fa-solid fa-chevron-up"></i>
+            <span>ACEL</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
