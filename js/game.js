@@ -703,8 +703,9 @@ export class RallyGame {
     const pc = toMap(this.car.position.x, this.car.position.z);
     ctx.save();
     ctx.translate(pc.mx, pc.my);
-    const angle = Math.atan2(-Math.sin(this.car.yaw), -Math.cos(this.car.yaw));
-    ctx.rotate(-angle);
+    // Direção do carro no minimapa: (dmx, dmy) = (-sin(yaw), -cos(yaw)).
+    // A seta aponta para (0, -7) em rot=0; ctx.rotate(theta) mapeia (0, -1) -> (sin(theta), -cos(theta)).
+    ctx.rotate(-this.car.yaw);
     ctx.fillStyle = '#ff5722';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 2;
