@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rali no Gelo 3D</title>
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+  />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="Jogo Rali no Gelo 3D"></canvas>
+
+  <!-- TELA INICIAL -->
+  <section id="start-screen" class="overlay active" aria-label="Tela Inicial">
+    <div class="start-card glass">
+      <div class="brand">
+        <span class="badge">TEMPORADA DE INVERNO</span>
+        <h1>RALI NO <span>GELO</span> 3D</h1>
+        <p class="subtitle">Domine as curvas nevadas em 2 voltas e grave seu tempo no ranking geral!</p>
+      </div>
+
+      <form id="start-form" class="nick-form" autocomplete="off">
+        <label for="nick-input">Seu nick de piloto</label>
+        <div class="nick-row">
+          <input
+            id="nick-input"
+            type="text"
+            maxlength="24"
+            placeholder="Ex.: RelampagoSnow"
+            required
+          />
+          <button type="submit" id="btn-start" class="btn btn-primary">
+            <i class="fa-solid fa-flag-checkered"></i>
+            <span>INICIAR CORRIDA</span>
+          </button>
+        </div>
+        <p id="nick-error" class="form-error" role="alert"></p>
+      </form>
+
+      <div class="start-actions">
+        <button type="button" id="btn-open-ranking" class="btn btn-secondary btn-nav">
+          <i class="fa-solid fa-trophy"></i>
+          <span>Ranking</span>
+        </button>
+        <button type="button" id="btn-open-customize" class="btn btn-secondary btn-nav">
+          <i class="fa-solid fa-palette"></i>
+          <span>Personalizar</span>
+        </button>
+        <button type="button" id="btn-open-graphics" class="btn btn-secondary btn-nav">
+          <i class="fa-solid fa-sliders"></i>
+          <span>Gráficos</span>
+        </button>
+      </div>
+
+      <div class="players-status-row">
+        <i class="fa-solid fa-stopwatch"></i>
+        <span id="players-count-chip" class="chip">Carregando tempos...</span>
+      </div>
+
+      <div class="controls-grid" aria-label="Controles do jogo">
+        <div class="control-item"><kbd>W</kbd>/<kbd>↑</kbd> Acelerar</div>
+        <div class="control-item"><kbd>S</kbd>/<kbd>↓</kbd> Frear / Ré</div>
+        <div class="control-item"><kbd>A</kbd><kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> Esterçar</div>
+        <div class="control-item"><kbd>Espaço</kbd> Freio de Mão</div>
+        <div class="control-item"><kbd>C</kbd> Câmera</div>
+        <div class="control-item"><kbd>R</kbd> Reposicionar</div>
+        <div class="control-item"><kbd>M</kbd> Som</div>
+        <div class="control-item"><kbd>G</kbd> Gráficos</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HUD DE CORRIDA -->
+  <div id="hud" class="hud hidden" aria-hidden="true">
+    <div class="hud-top">
+      <!-- Info do piloto e voltas -->
+      <div class="hud-panel glass pilot-panel">
+        <div class="pilot-label">PILOTO</div>
+        <div id="hud-nick" class="pilot-nick">Piloto</div>
+        <div class="lap-box">
+          <span class="lap-label">VOLTA</span>
+          <span id="hud-lap" class="lap-value">1 / 2</span>
+        </div>
+      </div>
+
+      <!-- Cronômetro central -->
+      <div class="hud-center">
+        <div class="timer-panel glass">
+          <div id="hud-timer" class="timer-value">00:00.000</div>
+        </div>
+        <div id="hud-alert" class="hud-alert hidden"></div>
+        <div id="hud-turn" class="hud-turn hidden"></div>
+      </div>
+
+      <!-- Minimapa e ações rápidas -->
+      <div class="hud-right">
+        <div class="minimap-wrap glass">
+          <canvas id="minimap" width="150" height="150"></canvas>
+        </div>
+        <div class="quick-buttons">
+          <button type="button" id="btn-mute" class="icon-btn glass" title="Alternar Som (M)" aria-label="Alternar Som">
+            <i class="fa-solid fa-volume-high"></i>
+          </button>
+          <button type="button" id="btn-cam" class="icon-btn glass" title="Trocar Câmera (C)" aria-label="Trocar Câmera">
+            <i class="fa-solid fa-video"></i>
+          </button>
+          <button type="button" id="btn-reset" class="icon-btn glass" title="Reposicionar (R)" aria-label="Reposicionar Carro">
+            <i class="fa-solid fa-rotate-left"></i>
+          </button>
+          <button type="button" id="btn-graphics-hud" class="icon-btn glass" title="Configurações Gráficas (G)" aria-label="Configurações Gráficas">
+            <i class="fa-solid fa-gear"></i>
+          </button>
+          <button type="button" id="btn-menu" class="icon-btn glass" title="Voltar ao Menu" aria-label="Voltar ao Menu">
+            <i class="fa-solid fa-house"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Contagem regressiva 3-2-1-VAI -->
+    <div id="countdown-banner" class="countdown-banner hidden">3</div>
+
+    <!-- Velocímetro inferior direito -->
+    <div class="hud-bottom">
+      <div id="drift-badge" class="drift-badge hidden">DRIFT!</div>
+      <div id="offroad-badge" class="offroad-badge hidden">NEVE PROFUNDA</div>
+
+      <div class="speedo glass">
+        <div class="speedo-main">
+          <span id="hud-speed" class="speed-val">0</span>
+          <span class="speed-unit">KM/H</span>
+        </div>
+        <div class="gear-row">
+          <div class="rpm-bar-bg">
+            <div id="hud-rpm" class="rpm-bar-fill"></div>
+          </div>
+          <span id="hud-gear" class="gear-val">1</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Controles touch (visíveis apenas em dispositivos móveis) -->
+    <div class="touch-controls">
+      <div class="touch-left">
+        <button type="button" data-key="left" class="touch-btn" aria-label="Esquerda"><i class="fa-solid fa-chevron-left"></i></button>
+        <button type="button" data-key="right" class="touch-btn" aria-label="Direita"><i class="fa-solid fa-chevron-right"></i></button>
+      </div>
+      <div class="touch-right">
+        <button type="button" data-key="handbrake" class="touch-btn touch-hb" aria-label="Freio de mão"><i class="fa-solid fa-hand"></i></button>
+        <button type="button" data-key="backward" class="touch-btn" aria-label="Frear ou ré"><i class="fa-solid fa-chevron-down"></i></button>
+        <button type="button" data-key="forward" class="touch-btn touch-gas" aria-label="Acelerar"><i class="fa-solid fa-chevron-up"></i></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TELA DE RANKING / FIM DE CORRIDA -->
+  <section id="ranking-screen" class="overlay hidden" aria-label="Ranking de Jogadores">
+    <div class="ranking-card glass">
+      <div class="ranking-header">
+        <span id="ranking-badge" class="badge">CLASSIFICAÇÃO GERAL</span>
+        <h2 id="ranking-title">RANKING DE PILOTOS</h2>
+        <div id="finish-summary" class="finish-summary hidden">
+          <div class="summary-stat">
+            <span class="stat-label">POSIÇÃO</span>
+            <span id="summary-pos" class="stat-value accent">#1</span>
+          </div>
+          <div class="summary-stat">
+            <span class="stat-label">PILOTO</span>
+            <span id="summary-nick" class="stat-value">—</span>
+          </div>
+          <div class="summary-stat">
+            <span class="stat-label">TEMPO TOTAL</span>
+            <span id="summary-time" class="stat-value mono">00:00.000</span>
+          </div>
+        </div>
+        <p id="summary-laps" class="summary-laps hidden"></p>
+      </div>
+
+      <div class="ranking-table-wrap">
+        <table class="ranking-table">
+          <thead>
+            <tr>
+              <th class="col-pos">#</th>
+              <th class="col-nick">Piloto</th>
+              <th class="col-time">Tempo</th>
+              <th class="col-diff">Diferença</th>
+            </tr>
+          </thead>
+          <tbody id="ranking-body"></tbody>
+        </table>
+        <div id="ranking-empty" class="ranking-empty hidden">
+          Nenhum tempo registrado ainda. Seja o primeiro a cruzar a linha de chegada!
+        </div>
+      </div>
+
+      <div class="ranking-footer">
+        <span id="storage-note" class="storage-note"></span>
+        <div class="ranking-buttons">
+          <button type="button" id="btn-play-again" class="btn btn-primary hidden">
+            <i class="fa-solid fa-rotate-right"></i>
+            <span>CORRER NOVAMENTE</span>
+          </button>
+          <button type="button" id="btn-change-pilot" class="btn btn-secondary">
+            <i class="fa-solid fa-user-pen"></i>
+            <span>VOLTAR / TROCAR PILOTO</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PAINEL DE PERSONALIZAÇÃO DO CARRO (lado esquerdo para manter o carro visível à direita) -->
+  <aside id="customize-panel" class="customize-drawer glass hidden" aria-label="Personalizar Carro">
+    <div class="gfx-header">
+      <div>
+        <span class="badge" style="margin-bottom:4px;">GARAGEM WRC</span>
+        <h3>Personalizar Carro</h3>
+      </div>
+      <button type="button" id="btn-close-customize" class="icon-btn glass" title="Fechar (Esc)" aria-label="Fechar Personalização">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <div class="custom-section">
+      <div class="custom-label-row">
+        <span class="custom-label">Cor Principal</span>
+        <input type="color" id="picker-primary" class="color-picker" value="#0c3e98" title="Escolher cor livre" />
+      </div>
+      <div id="swatches-primary" class="swatch-grid"></div>
+    </div>
+
+    <div class="custom-section">
+      <div class="custom-label-row">
+        <span class="custom-label">Cor dos Detalhes</span>
+        <input type="color" id="picker-accent" class="color-picker" value="#ff5722" title="Escolher cor livre" />
+      </div>
+      <div id="swatches-accent" class="swatch-grid"></div>
+    </div>
+
+    <div class="custom-section">
+      <span class="custom-label">Estilo de Pintura</span>
+      <div id="livery-styles" class="style-grid"></div>
+    </div>
+
+    <div class="custom-section">
+      <span class="custom-label">Cor das Rodas / Aros</span>
+      <div id="swatches-rim" class="swatch-grid"></div>
+    </div>
+
+    <div class="custom-note">Vidros mantidos em preto brilhante.</div>
+
+    <div class="gfx-presets">
+      <button type="button" id="btn-custom-reset" class="btn btn-secondary btn-sm">
+        <i class="fa-solid fa-rotate-left"></i>
+        <span>Padrão</span>
+      </button>
+      <button type="button" id="btn-custom-done" class="btn btn-primary btn-sm">
+        <i class="fa-solid fa-check"></i>
+        <span>Pronto</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- PAINEL DE GRÁFICOS (12 EFEITOS) -->
+  <aside id="graphics-panel" class="graphics-drawer glass hidden" aria-label="Configurações Gráficas">
+    <div class="gfx-header">
+      <div>
+        <span class="badge" style="margin-bottom:4px;">RENDERIZAÇÃO HDR</span>
+        <h3>Efeitos Gráficos</h3>
+      </div>
+      <button type="button" id="btn-close-graphics" class="icon-btn glass" title="Fechar (G / Esc)" aria-label="Fechar Gráficos">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <div class="gfx-presets">
+      <button type="button" id="btn-gfx-ultra" class="btn btn-primary btn-sm">
+        <i class="fa-solid fa-wand-magic-sparkles"></i>
+        <span>Ativar Todos (12)</span>
+      </button>
+      <button type="button" id="btn-gfx-perf" class="btn btn-secondary btn-sm">
+        <i class="fa-solid fa-gauge-high"></i>
+        <span>Desempenho</span>
+      </button>
+    </div>
+
+    <div id="gfx-list" class="gfx-list"></div>
+  </aside>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
