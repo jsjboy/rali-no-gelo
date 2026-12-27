@@ -341,6 +341,46 @@ if (isTouchDevice) {
   document.documentElement.classList.add('is-touch-device');
 }
 
+// Bloqueio completo de zoom no iOS Safari (pinça, gestos, double-tap e múltiplos toques rápidos)
+['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+  document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+});
+
+document.addEventListener(
+  'touchstart',
+  (e) => {
+    const target = e.target;
+    // Mantém click nativo funcionando em .icon-btn/botões (eles já usam touch-action: none/manipulation)
+    const isGameArea = target?.closest?.('.touch-controls, #game-canvas');
+    if (e.touches.length > 1 || isGameArea) {
+      e.preventDefault();
+    }
+  },
+  { passive: false }
+);
+
+let lastTouchEndMs = 0;
+document.addEventListener(
+  'touchend',
+  (e) => {
+    const target = e.target;
+    const now = Date.now();
+    const isGameArea = target?.closest?.('.touch-controls, #game-canvas');
+    const isFormField = target?.closest?.('input, textarea, select, button, label');
+    if (isGameArea || (!isFormField && now - lastTouchEndMs < 320)) {
+      e.preventDefault();
+    }
+    lastTouchEndMs = now;
+  },
+  { passive: false }
+);
+
+document.addEventListener('dblclick', (e) => {
+  if (!e.target?.closest?.('input, textarea')) {
+    e.preventDefault();
+  }
+});
+
 // Controles multi-touch por pointerId (permite acelerar + drift + deslizar direção juntos)
 const touchSteerPad = document.getElementById('touch-steer-pad');
 const touchLeftBtn = document.getElementById('touch-left');

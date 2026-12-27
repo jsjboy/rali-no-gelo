@@ -18,6 +18,7 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  touch-action: manipulation;
 }
 
 html,
@@ -43,6 +44,7 @@ body {
   width: 100vw;
   height: 100vh;
   display: block;
+  touch-action: none;
 }
 
 .hidden {
@@ -313,6 +315,7 @@ kbd {
   inset: 0;
   z-index: 10;
   pointer-events: none;
+  touch-action: none;
   padding:
     max(14px, env(safe-area-inset-top))
     max(14px, env(safe-area-inset-right))
@@ -462,6 +465,7 @@ kbd {
   cursor: pointer;
   font-size: 0.96rem;
   line-height: 1;
+  touch-action: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
