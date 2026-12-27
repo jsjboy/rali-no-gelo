@@ -43,8 +43,10 @@ const btnMenu = document.getElementById('btn-menu');
 const btnOpenGraphics = document.getElementById('btn-open-graphics');
 const graphicsPanel = document.getElementById('graphics-panel');
 const btnCloseGraphics = document.getElementById('btn-close-graphics');
+const btnGfxBalanced = document.getElementById('btn-gfx-balanced');
 const btnGfxUltra = document.getElementById('btn-gfx-ultra');
 const btnGfxPerf = document.getElementById('btn-gfx-perf');
+const gfxFpsEl = document.getElementById('gfx-fps');
 const gfxList = document.getElementById('gfx-list');
 
 const btnOpenCustomize = document.getElementById('btn-open-customize');
@@ -234,6 +236,13 @@ const game = new RallyGame(canvas, minimap, {
     }, 900);
   },
   onTelemetry(t) {
+    if (gfxFpsEl && !graphicsPanel.classList.contains('hidden')) {
+      const fps = Number(t.fps) || 0;
+      gfxFpsEl.textContent = `${fps} FPS`;
+      gfxFpsEl.classList.toggle('warn', fps >= 25 && fps < 45);
+      gfxFpsEl.classList.toggle('low', fps > 0 && fps < 25);
+    }
+
     if (t.state !== 'RACING' && t.state !== 'COUNTDOWN') return;
 
     hudTimer.textContent = formatTime(t.elapsedMs);
@@ -579,14 +588,32 @@ btnCloseGraphics.addEventListener('click', () => {
   graphicsPanel.classList.add('hidden');
 });
 
+function setPresetActive(activeBtn) {
+  [btnGfxBalanced, btnGfxUltra, btnGfxPerf].forEach((b) => {
+    if (!b) return;
+    b.classList.toggle('btn-primary', b === activeBtn);
+    b.classList.toggle('btn-secondary', b !== activeBtn);
+  });
+}
+
+if (btnGfxBalanced) {
+  btnGfxBalanced.addEventListener('click', () => {
+    game.applyGraphicsPreset('balanced');
+    syncGraphicsCheckboxes();
+    setPresetActive(btnGfxBalanced);
+  });
+}
+
 btnGfxUltra.addEventListener('click', () => {
   game.applyGraphicsPreset('ultra');
   syncGraphicsCheckboxes();
+  setPresetActive(btnGfxUltra);
 });
 
 btnGfxPerf.addEventListener('click', () => {
   game.applyGraphicsPreset('performance');
   syncGraphicsCheckboxes();
+  setPresetActive(btnGfxPerf);
 });
 
 buildGraphicsPanel();

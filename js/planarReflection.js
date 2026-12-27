@@ -5,6 +5,9 @@ export class PlanarReflector {
     this.planeY = planeY;
     this.size = size;
     this.enabled = true;
+    this.frameSkip = 2; // Atualiza a cada 2 frames no modo equilibrado
+    this.frameCounter = 0;
+    this.maxDistance = 185; // Ignora passagem quando longe da largada/lago
 
     const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
     const useHalfFloat =
@@ -145,6 +148,18 @@ export class PlanarReflector {
     }
   }
 
+  setResolution(size) {
+    const target = Math.max(128, Math.round(size));
+    if (target === this.size) return;
+    this.size = target;
+    this.rt.setSize(target, target);
+    this.frameCounter = 0;
+  }
+
+  setFrameSkip(skip) {
+    this.frameSkip = Math.max(1, Math.round(skip));
+  }
+
   updateTime(t) {
     for (const mat of this.materials) {
       mat.uniforms.uTime.value = t;
@@ -153,6 +168,14 @@ export class PlanarReflector {
 
   render(renderer, scene, mainCamera, hiddenMeshes = []) {
     if (!this.enabled) return;
+
+    // Pula renderização do reflexo quando o carro/câmera está longe da reta de largada e do lago
+    const dStart = Math.hypot(mainCamera.position.x, mainCamera.position.z);
+    const dLake = Math.hypot(mainCamera.position.x + 58, mainCamera.position.z - 38);
+    if (Math.min(dStart, dLake) > this.maxDistance) return;
+
+    this.frameCounter++;
+    if (this.frameSkip > 1 && this.frameCounter % this.frameSkip !== 1) return;
 
     const py = this.planeY;
     this.mirrorCamera.fov = mainCamera.fov;

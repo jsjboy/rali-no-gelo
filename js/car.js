@@ -841,7 +841,8 @@ export class RallyCar {
   }
 
   addSkidMark(x, y, z, yaw) {
-    const dummy = new THREE.Object3D();
+    if (!this._skidDummy) this._skidDummy = new THREE.Object3D();
+    const dummy = this._skidDummy;
     dummy.position.set(x, y + 0.068, z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(1, 1, 1);

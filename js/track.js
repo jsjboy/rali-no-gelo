@@ -203,8 +203,8 @@ function injectTreeWindSway(material, windUniforms) {
   };
 }
 
-function createSculptedPineTier(radius, height, radialSegs = 14, lobes = 7, seed = 1) {
-  const geo = new THREE.ConeGeometry(radius, height, radialSegs, 3);
+function createSculptedPineTier(radius, height, radialSegs = 8, lobes = 5, seed = 1) {
+  const geo = new THREE.ConeGeometry(radius, height, radialSegs, 1);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -213,8 +213,7 @@ function createSculptedPineTier(radius, height, radialSegs = 14, lobes = 7, seed
     const r = Math.hypot(x, z);
     if (r < 0.001) continue;
     const ang = Math.atan2(z, x);
-    // Lóbulos de galhos orgânicos + leve queda gravitacional nas pontas
-    const heightNorm = (y + height * 0.5) / height; // 0 na base, 1 no topo
+    const heightNorm = (y + height * 0.5) / height;
     const edge = 1.0 - heightNorm;
     const lobe = Math.sin(ang * lobes + seed) * 0.16 + Math.cos(ang * (lobes + 2) - seed * 1.7) * 0.08;
     const scaleR = 1.0 + lobe * (0.4 + edge * 0.75);
@@ -227,9 +226,8 @@ function createSculptedPineTier(radius, height, radialSegs = 14, lobes = 7, seed
   return geo;
 }
 
-function createSnowCapTier(radius, height, radialSegs = 14, lobes = 7, seed = 1) {
+function createSnowCapTier(radius, height, radialSegs = 8, lobes = 5, seed = 1) {
   const geo = createSculptedPineTier(radius * 0.84, height * 0.42, radialSegs, lobes, seed);
-  // Alargar levemente a base para assentar neve sobre os galhos
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
@@ -240,6 +238,54 @@ function createSnowCapTier(radius, height, radialSegs = 14, lobes = 7, seed = 1)
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+function mergeSimpleGeometries(geometries) {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (const g of geometries) {
+    totalVerts += g.attributes.position.count;
+    totalIndices += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const indices = new Uint32Array(totalIndices);
+
+  let vOffset = 0;
+  let iOffset = 0;
+  for (const g of geometries) {
+    const p = g.attributes.position.array;
+    const n = g.attributes.normal.array;
+    const u = g.attributes.uv ? g.attributes.uv.array : null;
+    const vCount = g.attributes.position.count;
+
+    positions.set(p, vOffset * 3);
+    normals.set(n, vOffset * 3);
+    if (u) uvs.set(u, vOffset * 2);
+
+    if (g.index) {
+      const idx = g.index.array;
+      for (let k = 0; k < idx.length; k++) {
+        indices[iOffset + k] = idx[k] + vOffset;
+      }
+      iOffset += idx.length;
+    } else {
+      for (let k = 0; k < vCount; k++) {
+        indices[iOffset + k] = k + vOffset;
+      }
+      iOffset += vCount;
+    }
+    vOffset += vCount;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  return merged;
 }
 
 export class RallyTrack {
@@ -536,7 +582,7 @@ export class RallyTrack {
 
   buildTerrain() {
     const size = 940;
-    const segs = 136;
+    const segs = 84;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -837,7 +883,7 @@ export class RallyTrack {
 
     // 1) Bosques estratégicos próximos à pista para sombras longas sobre o gelo e neve!
     for (let i = 0; i < this.sampleCount; i += 4) {
-      if (treePositions.length >= 135) break;
+      if (treePositions.length >= 105) break;
       const s = this.samples[i];
       const side = rand() > 0.5 ? 1 : -1;
       const dist = minDistFromTrack + 2.5 + rand() * 14.0;
@@ -877,7 +923,7 @@ export class RallyTrack {
 
     // 2) Floresta distribuída no vale e em volta do lago
     let attempts = 0;
-    while (treePositions.length < 330 && attempts < 2800) {
+    while (treePositions.length < 220 && attempts < 2200) {
       attempts++;
       const angle = rand() * Math.PI * 2;
       const radius = 22 + rand() * 300;
@@ -958,29 +1004,31 @@ export class RallyTrack {
     trunks.receiveShadow = true;
     this.group.add(trunks);
 
-    const tierMeshes = tierDefs.map((d) => {
-      const m = new THREE.InstancedMesh(
-        createSculptedPineTier(d.r, d.h, 14, d.lobes, d.seed),
-        this.pineMat,
-        count
-      );
-      m.castShadow = true;
-      m.receiveShadow = true;
-      this.group.add(m);
-      return m;
+    // Mescla as 5 camadas em apenas 1 draw call de folhagem + 1 draw call de neve (~10x menos triângulos!)
+    const foliageGeos = [];
+    const snowGeos = [];
+    tierDefs.forEach((d, tIdx) => {
+      const f = createSculptedPineTier(d.r, d.h, 8, Math.max(5, d.lobes - 2), d.seed);
+      f.rotateY(tIdx * 0.65);
+      f.translate(0, d.y, 0);
+      foliageGeos.push(f);
+
+      const sn = createSnowCapTier(d.r, d.h, 8, Math.max(5, d.lobes - 2), d.seed);
+      sn.rotateY(tIdx * 0.65);
+      sn.translate(0, d.y + d.h * 0.34, 0);
+      snowGeos.push(sn);
     });
 
-    const capMeshes = tierDefs.map((d) => {
-      const m = new THREE.InstancedMesh(
-        createSnowCapTier(d.r, d.h, 14, d.lobes, d.seed),
-        this.pineSnowMat,
-        count
-      );
-      m.castShadow = true;
-      m.receiveShadow = true;
-      this.group.add(m);
-      return m;
-    });
+    const pineFoliageMesh = new THREE.InstancedMesh(mergeSimpleGeometries(foliageGeos), this.pineMat, count);
+    pineFoliageMesh.castShadow = true;
+    pineFoliageMesh.receiveShadow = true;
+    this.group.add(pineFoliageMesh);
+
+    // Neve sobre os galhos não precisa duplicar no shadow map
+    const pineSnowMesh = new THREE.InstancedMesh(mergeSimpleGeometries(snowGeos), this.pineSnowMat, count);
+    pineSnowMesh.castShadow = false;
+    pineSnowMesh.receiveShadow = true;
+    this.group.add(pineSnowMesh);
 
     // Discos suaves de sombra de contato sob cada árvore
     const aoDiscGeo = new THREE.PlaneGeometry(7.2, 7.2);
@@ -994,6 +1042,7 @@ export class RallyTrack {
     });
     this.treeContactShadows = new THREE.InstancedMesh(aoDiscGeo, aoDiscMat, count);
     this.group.add(this.treeContactShadows);
+    this.reflectionHiddenMeshes = [...this.reflectiveMeshes, this.treeContactShadows];
 
     const tints = [
       new THREE.Color(0x9fc2a8), // esmeralda alpino
@@ -1013,31 +1062,21 @@ export class RallyTrack {
       dummy.updateMatrix();
       trunks.setMatrixAt(idx, dummy.matrix);
 
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.updateMatrix();
+      pineFoliageMesh.setMatrixAt(idx, dummy.matrix);
+      pineFoliageMesh.setColorAt(idx, tints[p.tintIdx]);
+      pineSnowMesh.setMatrixAt(idx, dummy.matrix);
+
       // Sombra de contato no solo
       dummy.position.set(p.x, p.y + 0.08, p.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(sxz, 1, sxz);
       dummy.updateMatrix();
       this.treeContactShadows.setMatrixAt(idx, dummy.matrix);
-
-      const tint = tints[p.tintIdx];
-      tierDefs.forEach((d, tIdx) => {
-        dummy.position.set(p.x, p.y + d.y * sy, p.z);
-        dummy.rotation.set(p.tiltX, p.rot + tIdx * 0.65, p.tiltZ);
-        dummy.scale.set(sxz, sy, sxz);
-        dummy.updateMatrix();
-        tierMeshes[tIdx].setMatrixAt(idx, dummy.matrix);
-        tierMeshes[tIdx].setColorAt(idx, tint);
-
-        dummy.position.set(p.x, p.y + (d.y + d.h * 0.34) * sy, p.z);
-        dummy.updateMatrix();
-        capMeshes[tIdx].setMatrixAt(idx, dummy.matrix);
-      });
     });
 
-    tierMeshes.forEach((m) => {
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    });
+    if (pineFoliageMesh.instanceColor) pineFoliageMesh.instanceColor.needsUpdate = true;
 
     // Rochas nevadas firmemente cravadas na neve
     const rockGeo = new THREE.DodecahedronGeometry(2.2, 1);
@@ -1157,9 +1196,9 @@ export class RallyTrack {
     };
 
     // Anel intermediário (vales e cristas próximas)
-    buildRing(285, 425, 112, 8, 92, 11, 0x4b6482);
+    buildRing(285, 425, 72, 6, 92, 11, 0x4b6482);
     // Anel distante (picos alpinos imponentes)
-    buildRing(390, 560, 128, 8, 175, 29, 0x3f5674);
+    buildRing(390, 560, 84, 6, 175, 29, 0x3f5674);
   }
 
   buildCheckpoints() {

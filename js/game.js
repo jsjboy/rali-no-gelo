@@ -60,6 +60,10 @@ export class RallyGame {
       /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
 
     this.menuShowcaseCustomizing = false;
+    this.qualityPreset = 'balanced';
+    this.fps = 60;
+    this._fpsFrames = 0;
+    this._fpsAccum = 0;
     this.graphicsSettings = {
       ...DEFAULT_GRAPHICS,
       // No mobile, desabilita apenas SSAO por padrão para manter fluidez (pode ligar no painel Gráficos)
@@ -115,11 +119,10 @@ export class RallyGame {
   initScene() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: !this.isMobile,
+      antialias: false, // Pipeline HDR renderiza para sceneRT; desativa MSAA desperdiçado no backbuffer
       powerPreference: 'high-performance',
     });
-    const maxDpr = this.isMobile ? 1.5 : 2;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // Sombras suaves com shadow.radius
@@ -152,7 +155,7 @@ export class RallyGame {
     this.sun = new THREE.DirectionalLight(0xfff0d4, 2.35);
     this.sun.position.copy(this.sunDir).multiplyScalar(155);
     this.sun.castShadow = true;
-    const shadowRes = this.isMobile ? 1024 : 2048;
+    const shadowRes = 1024;
     this.sun.shadow.mapSize.width = shadowRes;
     this.sun.shadow.mapSize.height = shadowRes;
     this.sun.shadow.radius = 3.2;
@@ -168,8 +171,8 @@ export class RallyGame {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
-    // Reflexo planar em tempo real (y = 0.055)
-    this.reflector = new PlanarReflector(this.renderer, 0.055, this.isMobile ? 256 : 512);
+    // Reflexo planar em tempo real (y = 0.055) — 256px / skip 2 no modo Equilibrado
+    this.reflector = new PlanarReflector(this.renderer, 0.055, 256);
 
     // Pista e Carro
     this.track = new RallyTrack(this.scene, this.reflector, this.sunDir);
@@ -180,7 +183,7 @@ export class RallyGame {
   }
 
   initSnowfall() {
-    this.snowCount = this.isMobile ? 450 : 900;
+    this.snowCount = this.isMobile ? 320 : 480;
     this.snowSpread = 95;
     this.snowHeight = 52;
     const positions = new Float32Array(this.snowCount * 3);
@@ -220,6 +223,71 @@ export class RallyGame {
       if (p.z > maxZ) maxZ = p.z;
     }
     this.mapBounds = { minX, maxX, minZ, maxZ };
+    this.buildMinimapCache();
+  }
+
+  buildMinimapCache() {
+    if (!this.minimapCanvas) return;
+    const w = this.minimapCanvas.width;
+    const h = this.minimapCanvas.height;
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const ctx = off.getContext('2d');
+
+    const { minX, maxX, minZ, maxZ } = this.mapBounds;
+    const pad = 16;
+    const spanX = Math.max(1, maxX - minX);
+    const spanZ = Math.max(1, maxZ - minZ);
+    const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanZ);
+    const offsetX = (w - spanX * scale) / 2;
+    const offsetY = (h - spanZ * scale) / 2;
+
+    this._mapProj = { w, h, minX, minZ, scale, offsetX, offsetY };
+    const toMap = (x, z) => ({
+      mx: w - (offsetX + (x - minX) * scale),
+      my: h - (offsetY + (z - minZ) * scale),
+    });
+
+    ctx.beginPath();
+    this.minimapPts.forEach((p, idx) => {
+      const { mx, my } = toMap(p.x, p.z);
+      if (idx === 0) ctx.moveTo(mx, my);
+      else ctx.lineTo(mx, my);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = 9;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(226, 238, 252, 0.92)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    const p0 = toMap(this.track.samples[0].pos.x, this.track.samples[0].pos.z);
+    ctx.fillStyle = '#ff5722';
+    ctx.beginPath();
+    ctx.arc(p0.mx, p0.my, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    this.minimapBgCanvas = off;
+  }
+
+  getTargetPixelRatio() {
+    const raw = window.devicePixelRatio || 1;
+    if (this.qualityPreset === 'ultra') {
+      return Math.min(raw, this.isMobile ? 1.5 : 1.75);
+    }
+    if (this.qualityPreset === 'performance') {
+      return 1.0;
+    }
+    // Equilibrado: 1.0 em telas grandes / até 1.25 em telas compactas
+    return window.innerWidth >= 1400 ? 1.0 : Math.min(raw, 1.25);
+  }
+
+  getFps() {
+    return Math.round(this.fps);
   }
 
   bindEvents() {
@@ -303,10 +371,22 @@ export class RallyGame {
   }
 
   applyGraphicsPreset(preset) {
+    this.qualityPreset = preset;
     if (preset === 'ultra') {
       Object.keys(this.graphicsSettings).forEach((k) => {
         this.graphicsSettings[k] = true;
       });
+      this.reflector.setResolution(512);
+      this.reflector.setFrameSkip(1);
+      this.setShadowResolution(2048);
+    } else if (preset === 'balanced') {
+      Object.keys(this.graphicsSettings).forEach((k) => {
+        this.graphicsSettings[k] = true;
+      });
+      this.graphicsSettings.ao = !this.isMobile;
+      this.reflector.setResolution(256);
+      this.reflector.setFrameSkip(2);
+      this.setShadowResolution(1024);
     } else if (preset === 'performance') {
       Object.assign(this.graphicsSettings, {
         proceduralNoise: true,
@@ -322,9 +402,25 @@ export class RallyGame {
         colorGrading: true,
         bloom: false,
       });
+      this.reflector.setResolution(256);
+      this.reflector.setFrameSkip(3);
+      this.setShadowResolution(1024);
     }
+
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
+    this.postProcessor.resize(window.innerWidth, window.innerHeight);
     this.applyAllGraphicsSettings();
     return this.getGraphicsSettings();
+  }
+
+  setShadowResolution(size) {
+    if (this.sun.shadow.mapSize.width === size) return;
+    this.sun.shadow.mapSize.width = size;
+    this.sun.shadow.mapSize.height = size;
+    if (this.sun.shadow.map) {
+      this.sun.shadow.map.dispose();
+      this.sun.shadow.map = null;
+    }
   }
 
   applyAllGraphicsSettings() {
@@ -660,49 +756,15 @@ export class RallyGame {
 
   renderMinimap() {
     const ctx = this.minimapCtx;
-    if (!ctx) return;
-    const w = this.minimapCanvas.width;
-    const h = this.minimapCanvas.height;
+    if (!ctx || !this.minimapBgCanvas || !this._mapProj) return;
+    const { w, h, minX, minZ, scale, offsetX, offsetY } = this._mapProj;
     ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(this.minimapBgCanvas, 0, 0);
 
-    const { minX, maxX, minZ, maxZ } = this.mapBounds;
-    const pad = 16;
-    const spanX = Math.max(1, maxX - minX);
-    const spanZ = Math.max(1, maxZ - minZ);
-    const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanZ);
-    const offsetX = (w - spanX * scale) / 2;
-    const offsetY = (h - spanZ * scale) / 2;
-
-    const toMap = (x, z) => ({
-      mx: w - (offsetX + (x - minX) * scale),
-      my: h - (offsetY + (z - minZ) * scale),
-    });
-
-    ctx.beginPath();
-    this.minimapPts.forEach((p, idx) => {
-      const { mx, my } = toMap(p.x, p.z);
-      if (idx === 0) ctx.moveTo(mx, my);
-      else ctx.lineTo(mx, my);
-    });
-    ctx.closePath();
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
-    ctx.lineWidth = 9;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(226, 238, 252, 0.92)';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-
-    const p0 = toMap(this.track.samples[0].pos.x, this.track.samples[0].pos.z);
-    ctx.fillStyle = '#ff5722';
-    ctx.beginPath();
-    ctx.arc(p0.mx, p0.my, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    const pc = toMap(this.car.position.x, this.car.position.z);
+    const mx = w - (offsetX + (this.car.position.x - minX) * scale);
+    const my = h - (offsetY + (this.car.position.z - minZ) * scale);
     ctx.save();
-    ctx.translate(pc.mx, pc.my);
+    ctx.translate(mx, my);
     // Direção do carro no minimapa: (dmx, dmy) = (-sin(yaw), -cos(yaw)).
     // A seta aponta para (0, -7) em rot=0; ctx.rotate(theta) mapeia (0, -1) -> (sin(theta), -cos(theta)).
     ctx.rotate(-this.car.yaw);
@@ -722,9 +784,18 @@ export class RallyGame {
 
   animate(now) {
     this.rafId = requestAnimationFrame(this.animate);
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
+    const rawDt = (now - this.lastFrameTime) / 1000;
+    const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.lastFrameTime = now;
     this.elapsedClock += dt;
+
+    this._fpsFrames++;
+    this._fpsAccum += rawDt;
+    if (this._fpsAccum >= 0.4) {
+      this.fps = this._fpsFrames / this._fpsAccum;
+      this._fpsFrames = 0;
+      this._fpsAccum = 0;
+    }
 
     const canDrive = this.state === 'RACING';
     this.car.update(dt, this.input, canDrive, (strength) => {
@@ -754,9 +825,13 @@ export class RallyGame {
       isPausedAudio
     );
 
-    // 1) Atualiza textura de reflexo planar (oculta lago e gelo espelhado da pista)
+    // 1) Atualiza textura de reflexo planar (oculta lago, gelo, sombras de contato e partículas)
     this.reflector.updateTime(this.elapsedClock);
-    this.reflector.render(this.renderer, this.scene, this.camera, this.track.reflectiveMeshes);
+    if (!this._reflHidden) {
+      const baseHidden = this.track.reflectionHiddenMeshes || this.track.reflectiveMeshes;
+      this._reflHidden = [...baseHidden, this.snowPoints, this.car.particlesMesh, this.car.skidMesh];
+    }
+    this.reflector.render(this.renderer, this.scene, this.camera, this._reflHidden);
 
     // 2) Renderiza cena HDR + SSAO + Dispersão + Luz Volumétrica + Motion Blur + Bloom + Correção de Cor
     const speedNorm = this.state === 'RACING' ? THREE.MathUtils.clamp(this.car.speed / 46, 0, 1) : 0;
@@ -793,6 +868,7 @@ export class RallyGame {
         turnWarning: this.turnWarning,
         flashBanner: this.flashBanner,
         countdownText,
+        fps: Math.round(this.fps),
       });
     }
   }
